@@ -32,8 +32,8 @@ class ChatML extends CI_Controller {
             // Process dengan kategori saat ini
             $result = $this->ChatML_model->get_response($input, $current_category);
             
-            // Generate message ID untuk feedback
-            $message_id = uniqid('msg_', true);
+            // Save to logs dan dapatkan message_id
+            $message_id = $this->ChatML_model->save_log($input, $result);
             
             $response = [
                 'status' => 'success',
@@ -42,9 +42,6 @@ class ChatML extends CI_Controller {
                 'message_id' => $message_id,
                 'is_category_change' => false
             ];
-            
-            // Save to logs dengan message_id
-            $this->ChatML_model->save_log($input, $result, $message_id);
             
         } catch (Exception $e) {
             $response = [

@@ -144,44 +144,60 @@
             border-bottom-left-radius: 4px;
         }
 
-        .feedback-buttons {
-            display: flex;
-            gap: 8px;
-            margin-top: 8px;
-            opacity: 0;
-            transition: opacity 0.3s;
+        .feedback-container {
+            margin-top: 12px;
+            background: white;
+            padding: 15px 20px;
+            border-radius: 15px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
         }
 
-        .message-wrapper.bot:hover .feedback-buttons {
-            opacity: 1;
+        .feedback-container.hidden {
+            display: none;
+        }
+
+        .feedback-question {
+            font-size: 13px;
+            color: #333;
+            margin-bottom: 10px;
+            font-weight: 500;
+        }
+
+        .feedback-buttons {
+            display: flex;
+            gap: 10px;
         }
 
         .feedback-btn {
+            flex: 1;
             background: white;
             border: 1px solid #e0e0e0;
-            padding: 6px 12px;
-            border-radius: 15px;
+            padding: 8px 16px;
+            border-radius: 8px;
             cursor: pointer;
-            font-size: 12px;
+            font-size: 13px;
             transition: all 0.3s;
-            display: flex;
-            align-items: center;
-            gap: 5px;
+            font-weight: 500;
         }
 
         .feedback-btn:hover {
             background: #f5f5f5;
-        }
-
-        .feedback-btn.active {
-            background: #4ECDC4;
-            color: white;
             border-color: #4ECDC4;
         }
 
-        .feedback-btn.dislike.active {
-            background: #FF6B6B;
-            border-color: #FF6B6B;
+        .feedback-message {
+            font-size: 13px;
+            color: #666;
+            text-align: center;
+            padding: 5px 0;
+        }
+
+        .feedback-message.success {
+            color: #4ECDC4;
+        }
+
+        .feedback-message.error {
+            color: #FF6B6B;
         }
 
         .input-area {
@@ -381,11 +397,12 @@
             });
         });
 
-        function addMessageToHistory(type, message, category, messageId = null) {
+        function addMessageToHistory(type, message, category, messageId = null, feedback = null) {
             chatHistory[category].push({
                 type: type,
                 message: message,
                 id: messageId,
+                feedback: feedback,
                 timestamp: new Date().getTime()
             });
         }
@@ -395,13 +412,13 @@
             const messages = chatHistory[currentCategory];
             
             messages.forEach(msg => {
-                addMessageToDOM(msg.message, msg.type, msg.id);
+                addMessageToDOM(msg.message, msg.type, msg.id, msg.feedback);
             });
             
             messagesContainer.scrollTop = messagesContainer.scrollHeight;
         }
 
-        function addMessageToDOM(message, type, messageId = null) {
+        function addMessageToDOM(message, type, messageId = null, feedback = null) {
             const wrapper = document.createElement('div');
             wrapper.className = `message-wrapper ${type}`;
             
@@ -411,7 +428,7 @@
             if (type === 'user') {
                 avatar.innerHTML = '<i class="fas fa-user"></i>';
             } else {
-                avatar.innerHTML = '<img src="<?php echo base_url('assets/images/akademik.png'); ?>" alt="Bot" onerror="this.parentElement.innerHTML=\'<i class=&quot;fas fa-robot&quot;></i>\'">';
+               avatar.innerHTML = '<img src="<?php echo base_url('assets/images/akademik.png'); ?>" alt="Bot" onerror="this.parentElement.innerHTML=\'<i class=&quot;fas fa-robot&quot;></i>\'">';
             }
             
             const contentWrapper = document.createElement('div');
@@ -425,17 +442,32 @@
             
             // Add feedback buttons for bot messages
             if (type === 'bot' && messageId) {
-                const feedbackDiv = document.createElement('div');
-                feedbackDiv.className = 'feedback-buttons';
-                feedbackDiv.innerHTML = `
-                    <button class="feedback-btn like-btn" onclick="sendFeedback('${messageId}', 'Like')">
-                        <i class="fas fa-thumbs-up"></i> Iya
-                    </button>
-                    <button class="feedback-btn dislike-btn dislike" onclick="sendFeedback('${messageId}', 'Dislike')">
-                        <i class="fas fa-thumbs-down"></i> Tidak
-                    </button>
-                `;
-                contentWrapper.appendChild(feedbackDiv);
+                const feedbackContainer = document.createElement('div');
+                feedbackContainer.className = 'feedback-container';
+                feedbackContainer.id = `feedback-${messageId}`;
+                
+                // Jika sudah ada feedback, tampilkan pesannya
+                if (feedback) {
+                    const feedbackMessage = feedback === 'Like' 
+                        ? '<div class="feedback-message success">Terimakasih atas Feedbacknya</div>'
+                        : '<div class="feedback-message error">Mohon maaf apabila belum terjawab</div>';
+                    feedbackContainer.innerHTML = feedbackMessage;
+                } else {
+                    // Jika belum ada feedback, tampilkan tombol
+                    feedbackContainer.innerHTML = `
+                        <div class="feedback-question">Apakah Anda puas dengan jawaban ini?</div>
+                        <div class="feedback-buttons">
+                            <button class="feedback-btn" onclick="sendFeedback('${messageId}', 'Like', event)">
+                                Iya
+                            </button>
+                            <button class="feedback-btn" onclick="sendFeedback('${messageId}', 'Dislike', event)">
+                                Tidak
+                            </button>
+                        </div>
+                    `;
+                }
+                
+                contentWrapper.appendChild(feedbackContainer);
             }
             
             wrapper.appendChild(avatar);
@@ -451,7 +483,7 @@
             
             const avatar = document.createElement('div');
             avatar.className = 'avatar';
-            avatar.innerHTML = '<img src="<?php echo base_url('assets/images/bot-avatar.png'); ?>" alt="Bot" onerror="this.innerHTML=\'<i class=&quot;fas fa-robot&quot;></i>\'">';
+            avatar.innerHTML = '<i class="fas fa-robot"></i>';
             
             const bubble = document.createElement('div');
             bubble.className = 'message-bubble';
@@ -509,7 +541,14 @@
             });
         }
 
-        function sendFeedback(messageId, feedback) {
+        function sendFeedback(messageId, feedback, event) {
+            const feedbackContainer = document.getElementById(`feedback-${messageId}`);
+            if (!feedbackContainer) return;
+
+            // Disable buttons to prevent double click
+            const buttons = feedbackContainer.querySelectorAll('.feedback-btn');
+            buttons.forEach(btn => btn.disabled = true);
+
             fetch('<?php echo base_url('chatml/feedback'); ?>', {
                 method: 'POST',
                 headers: {
@@ -520,14 +559,25 @@
             .then(response => response.json())
             .then(data => {
                 if (data.status === 'success') {
-                    // Update button visual
-                    const buttons = event.target.closest('.feedback-buttons').querySelectorAll('.feedback-btn');
-                    buttons.forEach(btn => btn.classList.remove('active'));
-                    event.target.closest('.feedback-btn').classList.add('active');
+                    // Update feedback in chatHistory
+                    const messages = chatHistory[currentCategory];
+                    const messageIndex = messages.findIndex(msg => msg.id === messageId);
+                    if (messageIndex !== -1) {
+                        messages[messageIndex].feedback = feedback;
+                    }
+                    
+                    // Replace feedback container with thank you message
+                    const message = feedback === 'Like' 
+                        ? '<div class="feedback-message success">Terimakasih atas Feedbacknya</div>'
+                        : '<div class="feedback-message error">Mohon maaf apabila belum terjawab</div>';
+                    
+                    feedbackContainer.innerHTML = message;
                 }
             })
             .catch(error => {
                 console.error('Feedback error:', error);
+                // Re-enable buttons if error
+                buttons.forEach(btn => btn.disabled = false);
             });
         }
 

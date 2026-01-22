@@ -110,16 +110,18 @@ class ChatML_model extends CI_Model {
     }
     
     // Simpan log percakapan
-    public function save_log($user_request, $ai_response, $message_id) {
+    public function save_log($user_request, $ai_response) {
         $data = array(
-            'id' => $message_id,
             'user_request' => $user_request,
             'ai_response' => $ai_response,
             'feedback' => 'Ignored',
             'createdAt' => date('Y-m-d H:i:s')
         );
         
-        return $this->db->insert('_logs', $data);
+        $this->db->insert('_logs', $data);
+        
+        // Return inserted ID untuk feedback
+        return $this->db->insert_id();
     }
     
     // Simpan feedback
