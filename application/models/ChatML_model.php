@@ -13,17 +13,16 @@ class ChatML_model extends CI_Model {
         }
     }
 
-    public function get_response($input, $category = 'hr_and_finance') {
+    public function search_answer($input) {
         $input = strtolower(trim($input));
         
-        // Cari di database knowledge_base berdasarkan kategori
-        $this->db->select('keyword, description, tags');
+        // Cari di semua kategori knowledge_base
+        $this->db->select('keyword, description, tags, topic');
         $this->db->from('knowledge_base');
-        $this->db->where('topic', $category);
         $query = $this->db->get();
         
         if ($query->num_rows() == 0) {
-            return "Maaf, belum ada data untuk kategori ini.";
+            return ['found' => false, 'answer' => ''];
         }
         
         $knowledge_data = $query->result_array();
@@ -35,7 +34,7 @@ class ChatML_model extends CI_Model {
         foreach ($knowledge_data as $data) {
             $score = 0;
             
-            // Cek keyword
+            // Cek keyword (weight tinggi)
             if (stripos($input, strtolower($data['keyword'])) !== false) {
                 $score += 5;
             }
@@ -51,14 +50,10 @@ class ChatML_model extends CI_Model {
                 }
             }
             
-            // Cek kata-kata dalam deskripsi
-            $desc_words = explode(' ', strtolower($data['description']));
-            $input_words = explode(' ', $input);
-            
-            foreach ($input_words as $word) {
-                if (strlen($word) > 3 && in_array($word, $desc_words)) {
-                    $score += 0.5;
-                }
+            // Similarity check untuk keyword
+            $similarity = $this->calculate_similarity($input, strtolower($data['keyword']));
+            if ($similarity > 50) {
+                $score += ($similarity / 20);
             }
             
             if ($score > $highest_score) {
@@ -67,46 +62,105 @@ class ChatML_model extends CI_Model {
             }
         }
         
-        // Jika ada kecocokan yang cukup baik
+        // Threshold minimum untuk dianggap match
         if ($best_match && $highest_score >= 2) {
-            return $best_match['description'];
+            return [
+                'found' => true,
+                'answer' => $best_match['description']
+            ];
         }
         
-        // Jika tidak ada kecocokan, simpan ke unanswered_questions
-        $this->save_unanswered_question($input, $category);
-        
-        return "Maaf, saya belum memiliki informasi tentang '$input'. Pertanyaan Anda telah disimpan dan akan dijawab oleh tim kami.";
+        return ['found' => false, 'answer' => ''];
     }
     
-    private function save_unanswered_question($question, $source) {
+    public function save_unanswered($question) {
         $data = array(
             'question' => $question,
-            'source' => $source,
+            'source' => 'laboratory', // Default source
             'status' => 'pending',
             'created_at' => date('Y-m-d H:i:s')
         );
         
-        $this->db->insert('unanswered_questions', $data);
+        return $this->db->insert('unanswered_questions', $data);
     }
     
-    // Fungsi untuk mencari berdasarkan similarity (optional - untuk pengembangan)
+    public function get_unanswered_questions() {
+        $this->db->select('*');
+        $this->db->from('unanswered_questions');
+        $this->db->where('status', 'pending');
+        $this->db->order_by('created_at', 'DESC');
+        $this->db->limit(20);
+        $query = $this->db->get();
+        
+        return $query->result_array();
+    }
+    
+    public function get_next_unanswered_question() {
+        $this->db->select('*');
+        $this->db->from('unanswered_questions');
+        $this->db->where('status', 'pending');
+        $this->db->order_by('created_at', 'ASC');
+        $this->db->limit(1);
+        $query = $this->db->get();
+        
+        if ($query->num_rows() > 0) {
+            return $query->row_array();
+        }
+        
+        return null;
+    }
+    
+    public function get_question_by_id($id) {
+        $this->db->select('*');
+        $this->db->from('unanswered_questions');
+        $this->db->where('id', $id);
+        $query = $this->db->get();
+        
+        if ($query->num_rows() > 0) {
+            return $query->row_array();
+        }
+        
+        return null;
+    }
+    
+    public function save_to_knowledge_base($question, $answer, $topic) {
+        // Extract keywords dari pertanyaan (ambil 3-5 kata penting)
+        $words = explode(' ', strtolower($question));
+        $stopwords = ['apa', 'adalah', 'yang', 'di', 'ke', 'dari', 'untuk', 'dengan', 'pada'];
+        $keywords = array_diff($words, $stopwords);
+        $keyword = implode(' ', array_slice($keywords, 0, 3));
+        
+        // Generate tags dari pertanyaan
+        $tags = implode(', ', array_slice($keywords, 0, 5));
+        
+        $data = array(
+            'topic' => $topic,
+            'keyword' => $keyword,
+            'description' => $answer,
+            'tags' => $tags,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s')
+        );
+        
+        return $this->db->insert('knowledge_base', $data);
+    }
+    
+    public function mark_question_answered($question_id) {
+        $data = array(
+            'status' => 'answered',
+            'updated_at' => date('Y-m-d H:i:s')
+        );
+        
+        $this->db->where('id', $question_id);
+        return $this->db->update('unanswered_questions', $data);
+    }
+    
     private function calculate_similarity($str1, $str2) {
         $str1 = strtolower($str1);
         $str2 = strtolower($str2);
         
         similar_text($str1, $str2, $percent);
         return $percent;
-    }
-    
-    // Fungsi untuk mendapatkan semua data knowledge berdasarkan kategori
-    public function get_all_knowledge($category) {
-        $this->db->select('*');
-        $this->db->from('knowledge_base');
-        $this->db->where('topic', $category);
-        $this->db->order_by('created_at', 'DESC');
-        $query = $this->db->get();
-        
-        return $query->result_array();
     }
     
     // Simpan log percakapan

@@ -55,4 +55,7 @@ $route['translate_uri_dashes'] = FALSE;
 
 $route['chatml'] = 'chatml/index';
 $route['chatml/process'] = 'chatml/process';
-$route['chatml/feedback'] = 'chatml/feedback';  
+$route['chatml/feedback'] = 'chatml/feedback';
+$route['chatml/get_unanswered'] = 'chatml/get_unanswered';
+$route['chatml/get_next_unanswered'] = 'chatml/get_next_unanswered';
+$route['chatml/answer_question'] = 'chatml/answer_question';

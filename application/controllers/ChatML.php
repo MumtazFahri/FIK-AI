@@ -18,7 +18,7 @@ class ChatML extends CI_Controller {
         header('Content-Type: application/json');
         
         $input = $this->input->post('message');
-        $current_category = $this->input->post('category');
+        $mode = $this->input->post('mode'); // 'general' or 'unanswered'
         
         if (empty($input)) {
             echo json_encode([
@@ -29,28 +29,141 @@ class ChatML extends CI_Controller {
         }
 
         try {
-            // Process dengan kategori saat ini
-            $result = $this->ChatML_model->get_response($input, $current_category);
-            
-            // Save to logs dan dapatkan message_id
-            $message_id = $this->ChatML_model->save_log($input, $result);
-            
-            $response = [
-                'status' => 'success',
-                'category' => $current_category,
-                'message' => $result,
-                'message_id' => $message_id,
-                'is_category_change' => false
-            ];
+            if ($mode === 'general') {
+                // Cari jawaban di database
+                $result = $this->ChatML_model->search_answer($input);
+                
+                if ($result['found']) {
+                    // Jawaban ditemukan di knowledge_base
+                    $message_id = $this->ChatML_model->save_log($input, $result['answer']);
+                    
+                    echo json_encode([
+                        'status' => 'success',
+                        'message' => $result['answer'],
+                        'message_id' => $message_id,
+                        'found' => true
+                    ]);
+                } else {
+                    // Jawaban tidak ditemukan, simpan ke unanswered_questions
+                    $this->ChatML_model->save_unanswered($input);
+                    
+                    $default_message = "Maaf, saya belum memiliki informasi tentang pertanyaan Anda. Pertanyaan Anda telah disimpan dan akan dijawab oleh tim kami segera. Terima kasih!";
+                    $message_id = $this->ChatML_model->save_log($input, $default_message);
+                    
+                    echo json_encode([
+                        'status' => 'success',
+                        'message' => $default_message,
+                        'message_id' => $message_id,
+                        'found' => false
+                    ]);
+                }
+            }
             
         } catch (Exception $e) {
-            $response = [
+            echo json_encode([
                 'status' => 'error',
                 'message' => 'Terjadi kesalahan: ' . $e->getMessage()
-            ];
+            ]);
         }
-
-        echo json_encode($response);
+    }
+    
+    public function get_unanswered() {
+        header('Content-Type: application/json');
+        
+        try {
+            $questions = $this->ChatML_model->get_unanswered_questions();
+            
+            echo json_encode([
+                'status' => 'success',
+                'questions' => $questions
+            ]);
+        } catch (Exception $e) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ]);
+        }
+    }
+    
+    public function get_next_unanswered() {
+        header('Content-Type: application/json');
+        
+        try {
+            $question = $this->ChatML_model->get_next_unanswered_question();
+            
+            if ($question) {
+                echo json_encode([
+                    'status' => 'success',
+                    'question' => $question
+                ]);
+            } else {
+                echo json_encode([
+                    'status' => 'success',
+                    'question' => null,
+                    'message' => 'Tidak ada pertanyaan yang belum dijawab'
+                ]);
+            }
+        } catch (Exception $e) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ]);
+        }
+    }
+    
+    public function answer_question() {
+        header('Content-Type: application/json');
+        
+        $question_id = $this->input->post('question_id');
+        $answer = $this->input->post('answer');
+        
+        if (empty($question_id) || empty($answer)) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Data tidak lengkap'
+            ]);
+            return;
+        }
+        
+        try {
+            // Get question details
+            $question = $this->ChatML_model->get_question_by_id($question_id);
+            
+            if (!$question) {
+                echo json_encode([
+                    'status' => 'error',
+                    'message' => 'Pertanyaan tidak ditemukan'
+                ]);
+                return;
+            }
+            
+            // Save to knowledge_base
+            $saved = $this->ChatML_model->save_to_knowledge_base(
+                $question['question'],
+                $answer,
+                $question['source']
+            );
+            
+            if ($saved) {
+                // Update status di unanswered_questions
+                $this->ChatML_model->mark_question_answered($question_id);
+                
+                echo json_encode([
+                    'status' => 'success',
+                    'message' => 'Jawaban berhasil disimpan'
+                ]);
+            } else {
+                echo json_encode([
+                    'status' => 'error',
+                    'message' => 'Gagal menyimpan jawaban'
+                ]);
+            }
+        } catch (Exception $e) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => $e->getMessage()
+            ]);
+        }
     }
 
     public function feedback() {
