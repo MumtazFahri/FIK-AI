@@ -27,50 +27,149 @@ class ChatML_model extends CI_Model {
         
         $knowledge_data = $query->result_array();
         
-        // Cari kecocokan terbaik
+        // Extract kata kunci dari input (hapus stopwords)
+        $stopwords = ['apa', 'adalah', 'yang', 'di', 'ke', 'dari', 'untuk', 'dengan', 
+                      'pada', 'ada', 'berapa', 'dimana', 'kapan', 'siapa', 'siapakah', 'bagaimana',
+                      'tentang', 'mengenai', 'seputar', 'terkait', 'banyak', 'saja',
+                      'itu', 'ini', 'tersebut', 'cara', 'jelaskan', 'tolong', 'dong',
+                      'ya', 'kah', 'lah', 'kan', 'yah', 'gimana', 'atau', 'apakah'];
+        
+        $input_words = explode(' ', $input);
+        $meaningful_words = array_filter($input_words, function($word) use ($stopwords) {
+            return strlen($word) > 2 && !in_array($word, $stopwords);
+        });
+        
+        // Re-index array
+        $meaningful_words = array_values($meaningful_words);
+        
+        // CRITICAL: Jika tidak ada kata bermakna, tidak bisa dicari
+        if (count($meaningful_words) == 0) {
+            return ['found' => false, 'answer' => ''];
+        }
+        
+        // Cari kecocokan terbaik dengan scoring yang lebih kompleks
         $best_match = null;
         $highest_score = 0;
         
         foreach ($knowledge_data as $data) {
             $score = 0;
+            $keyword_lower = strtolower($data['keyword']);
+            $desc_lower = strtolower($data['description']);
+            $tags_lower = strtolower($data['tags']);
             
-            // Cek keyword (weight tinggi)
-            if (stripos($input, strtolower($data['keyword'])) !== false) {
-                $score += 5;
+            // Gabungkan keyword + tags untuk matching
+            $all_searchable = $keyword_lower . ' ' . $tags_lower;
+            
+            // 1. EXACT MATCH di keyword (score tertinggi)
+            if ($keyword_lower === $input) {
+                $score += 100;
             }
             
-            // Cek tags
-            if (!empty($data['tags'])) {
-                $tags = explode(',', strtolower($data['tags']));
-                foreach ($tags as $tag) {
-                    $tag = trim($tag);
-                    if (stripos($input, $tag) !== false) {
-                        $score += 2;
+            // 2. Multi-word matching di keyword dan tags
+            $keyword_words = explode(' ', $keyword_lower);
+            $all_searchable_words = explode(' ', str_replace(',', ' ', $all_searchable));
+            $all_searchable_words = array_map('trim', $all_searchable_words);
+            
+            $matched_meaningful_words = 0;
+            $matched_words_list = [];
+            
+            foreach ($meaningful_words as $word) {
+                $found_in_keyword = false;
+                $found_in_tags = false;
+                
+                // Check di keyword
+                foreach ($keyword_words as $kw) {
+                    if ($kw === $word || stripos($kw, $word) !== false || stripos($word, $kw) !== false) {
+                        $found_in_keyword = true;
+                        break;
                     }
+                }
+                
+                // Check di tags
+                if (!$found_in_keyword && !empty($data['tags'])) {
+                    $tags = array_map('trim', explode(',', $tags_lower));
+                    foreach ($tags as $tag) {
+                        if ($tag === $word || stripos($tag, $word) !== false || stripos($word, $tag) !== false) {
+                            $found_in_tags = true;
+                            break;
+                        }
+                    }
+                }
+                
+                if ($found_in_keyword) {
+                    $matched_meaningful_words++;
+                    $matched_words_list[] = $word;
+                    $score += 10; // High score untuk keyword match
+                } elseif ($found_in_tags) {
+                    $matched_meaningful_words++;
+                    $matched_words_list[] = $word;
+                    $score += 5; // Medium score untuk tag match
                 }
             }
             
-            // Similarity check untuk keyword
-            $similarity = $this->calculate_similarity($input, strtolower($data['keyword']));
-            if ($similarity > 50) {
-                $score += ($similarity / 20);
+            // *** CRITICAL CHECK: Minimum kata yang harus match ***
+            // Jika hanya 1 kata bermakna, harus 100% match
+            // Jika 2+ kata bermakna, minimal 50% harus match
+            $required_match_count = count($meaningful_words) == 1 ? 1 : ceil(count($meaningful_words) * 0.5);
+            
+            if ($matched_meaningful_words < $required_match_count) {
+                // Skip entry ini, tidak cukup kata yang match
+                continue;
             }
             
+            // 3. Bonus jika banyak kata yang match
+            if (count($meaningful_words) > 0) {
+                $keyword_match_ratio = $matched_meaningful_words / count($meaningful_words);
+                $score += $keyword_match_ratio * 20;
+                
+                // Bonus besar jika SEMUA kata match
+                if ($matched_meaningful_words == count($meaningful_words)) {
+                    $score += 15;
+                }
+            }
+            
+            // 4. Phrase matching (urutan kata)
+            if (stripos($keyword_lower, $input) !== false || stripos($input, $keyword_lower) !== false) {
+                $score += 15;
+            }
+            
+            // 5. Similarity scoring untuk keyword
+            $similarity = $this->calculate_similarity($input, $keyword_lower);
+            if ($similarity > 60) {
+                $score += ($similarity / 10);
+            }
+            
+            // 6. Penalty untuk jawaban yang terlalu generik jika pertanyaan spesifik
+            if (count($meaningful_words) > 2 && count($keyword_words) <= 2) {
+                $score *= 0.7;
+            }
+            
+            // Track best match
             if ($score > $highest_score) {
                 $highest_score = $score;
                 $best_match = $data;
+                $best_match['score'] = $score;
+                $best_match['matched_words'] = $matched_meaningful_words;
+                $best_match['total_meaningful'] = count($meaningful_words);
+                $best_match['matched_list'] = $matched_words_list;
             }
         }
         
-        // Threshold minimum untuk dianggap match
-        if ($best_match && $highest_score >= 2) {
+        // *** STRICTER THRESHOLD ***
+        // Harus ada minimal:
+        // - 50% kata bermakna yang match (sudah dicek di loop)
+        // - DAN score minimal 15
+        if ($best_match && $highest_score >= 15) {
             return [
                 'found' => true,
-                'answer' => $best_match['description']
+                'answer' => $best_match['description'],
+                'confidence' => $highest_score,
+                'matched_words' => $best_match['matched_words'],
+                'total_words' => $best_match['total_meaningful']
             ];
         }
         
-        return ['found' => false, 'answer' => ''];
+        return ['found' => false, 'answer' => '', 'confidence' => 0];
     }
     
     public function save_unanswered($question) {
@@ -124,14 +223,35 @@ class ChatML_model extends CI_Model {
     }
     
     public function save_to_knowledge_base($question, $answer, $topic) {
-        // Extract keywords dari pertanyaan (ambil 3-5 kata penting)
-        $words = explode(' ', strtolower($question));
-        $stopwords = ['apa', 'adalah', 'yang', 'di', 'ke', 'dari', 'untuk', 'dengan', 'pada'];
-        $keywords = array_diff($words, $stopwords);
-        $keyword = implode(' ', array_slice($keywords, 0, 3));
+        // Stopwords Indonesia
+        $stopwords = ['apa', 'adalah', 'yang', 'di', 'ke', 'dari', 'untuk', 'dengan', 
+                      'pada', 'ada', 'berapa', 'dimana', 'kapan', 'siapa', 'bagaimana',
+                      'tentang', 'mengenai', 'seputar', 'terkait', 'banyak', 'saja',
+                      'itu', 'ini', 'tersebut', 'cara', 'jelaskan', 'tolong', 'dong',
+                      'ya', 'kah', 'lah', 'kan', 'yah', 'gimana', 'atau'];
         
-        // Generate tags dari pertanyaan
-        $tags = implode(', ', array_slice($keywords, 0, 5));
+        // Clean dan extract keywords
+        $question_lower = strtolower($question);
+        $words = preg_split('/\s+/', $question_lower);
+        
+        // Filter stopwords dan kata pendek
+        $meaningful_words = array_filter($words, function($word) use ($stopwords) {
+            // Hapus tanda baca
+            $word = preg_replace('/[^a-z0-9]/', '', $word);
+            return strlen($word) > 2 && !in_array($word, $stopwords);
+        });
+        
+        // Ambil 3-5 kata paling penting sebagai keyword
+        $keyword_array = array_slice($meaningful_words, 0, 5);
+        $keyword = implode(' ', $keyword_array);
+        
+        // Jika keyword kosong, gunakan pertanyaan asli (dipotong)
+        if (empty($keyword)) {
+            $keyword = substr($question, 0, 50);
+        }
+        
+        // Generate tags - semua meaningful words
+        $tags = implode(', ', $meaningful_words);
         
         $data = array(
             'topic' => $topic,
