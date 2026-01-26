@@ -30,6 +30,23 @@ class ChatML extends CI_Controller {
 
         try {
             if ($mode === 'general') {
+                // Validasi pertanyaan terlebih dahulu
+                $validation = $this->ChatML_model->validate_question($input);
+                
+                if (!$validation['valid']) {
+                    // Pertanyaan tidak valid, tolak tanpa simpan ke database
+                    $message_id = $this->ChatML_model->save_log($input, $validation['reason']);
+                    
+                    echo json_encode([
+                        'status' => 'success',
+                        'message' => $validation['reason'],
+                        'message_id' => $message_id,
+                        'found' => false,
+                        'invalid' => true
+                    ]);
+                    return;
+                }
+                
                 // Cari jawaban di database
                 $result = $this->ChatML_model->search_answer($input);
                 

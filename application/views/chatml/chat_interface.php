@@ -396,6 +396,92 @@
             align-items: center;
         }
 
+        .voice-button {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, rgba(255, 140, 66, 0.9), rgba(255, 179, 71, 0.9));
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+            box-shadow: 0 4px 12px rgba(255, 140, 66, 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .voice-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 16px rgba(255, 140, 66, 0.4);
+        }
+
+        .voice-button.recording {
+            animation: pulse 1.5s infinite;
+            background: linear-gradient(135deg, #e74c3c, #c0392b);
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+                box-shadow: 0 4px 12px rgba(231, 76, 60, 0.4);
+            }
+            50% {
+                transform: scale(1.1);
+                box-shadow: 0 8px 20px rgba(231, 76, 60, 0.6);
+            }
+        }
+
+        .voice-button i {
+            font-size: 20px;
+            color: white;
+        }
+
+        .voice-wave {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            animation: wave 1.5s infinite;
+            display: none;
+        }
+
+        .voice-button.recording .voice-wave {
+            display: block;
+        }
+
+        @keyframes wave {
+            0% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            100% {
+                transform: scale(1.8);
+                opacity: 0;
+            }
+        }
+
+        .voice-status {
+            position: absolute;
+            bottom: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 11px;
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .voice-button.recording .voice-status {
+            opacity: 1;
+        }
+
         .chat-input {
             flex: 1;
             padding: 14px 20px;
@@ -406,11 +492,27 @@
             background: rgba(255, 255, 255, 0.12);
             color: white;
             backdrop-filter: blur(8px);
+            transition: all 0.3s;
         }
 
         .chat-input:focus {
             border-color: white;
             background: rgba(255, 255, 255, 0.18);
+        }
+
+        .chat-input.listening {
+            border-color: #e74c3c;
+            background: rgba(231, 76, 60, 0.15);
+            animation: glow 1.5s infinite;
+        }
+
+        @keyframes glow {
+            0%, 100% {
+                box-shadow: 0 0 5px rgba(231, 76, 60, 0.3);
+            }
+            50% {
+                box-shadow: 0 0 20px rgba(231, 76, 60, 0.6);
+            }
         }
 
         .chat-input::placeholder {
@@ -494,6 +596,12 @@
                 <div class="greeting-text" id="greetingText">Tanyakan apa saja mengenai FIK!</div>
                 
                 <div class="input-wrapper">
+                    <button class="voice-button" id="voiceButton" title="Klik untuk merekam suara">
+                        <i class="fas fa-microphone"></i>
+                        <div class="voice-wave"></div>
+                        <div class="voice-wave" style="animation-delay: 0.3s;"></div>
+                        <div class="voice-status">Merekam...</div>
+                    </button>
                     <input type="text" class="chat-input" id="userInput" placeholder="Ketik pertanyaan Anda di sini..." autocomplete="off">
                     <button class="send-button" id="sendButton">
                         <i class="fas fa-paper-plane"></i> Kirim
@@ -502,6 +610,8 @@
 
                 <div class="info-text">
                     <i class="fas fa-brain"></i> Powered by Machine Learning
+                    <span style="margin: 0 8px;">•</span>
+                    <i class="fas fa-microphone"></i> Voice Input Available
                 </div>
             </div>
         </div>
@@ -520,6 +630,169 @@
         const greetingText = document.getElementById('greetingText');
         const btnGeneral = document.getElementById('btnGeneral');
         const btnUnanswered = document.getElementById('btnUnanswered');
+        const voiceButton = document.getElementById('voiceButton');
+
+        // Voice Recognition Setup
+        let recognition = null;
+        let isRecording = false;
+
+        // Dictionary untuk auto-correct kata yang sering salah
+        const wordCorrections = {
+            // FIK variations
+            'fik': 'FIK',
+            'fiq': 'FIK',
+            'vic': 'FIK',
+            'viq': 'FIK',
+            'vik': 'FIK',
+            'fic': 'FIK',
+            'fik.': 'FIK',
+            'fiqh': 'FIK',
+            
+            // Common abbreviations
+            'telkom': 'Telkom',
+            'telkom university': 'Telkom University',
+            
+            // Lab variations
+            'laboratorium': 'laboratorium',
+            'lab': 'lab',
+            
+            // Add more corrections as needed
+        };
+
+        function correctSpeechText(text) {
+            let corrected = text;
+            
+            // Auto-correct each word
+            Object.keys(wordCorrections).forEach(wrong => {
+                const pattern = new RegExp('\\b' + wrong + '\\b', 'gi');
+                corrected = corrected.replace(pattern, wordCorrections[wrong]);
+            });
+            
+            return corrected;
+        }
+
+        // Check browser support for Speech Recognition
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.lang = 'id-ID'; // Bahasa Indonesia
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 5; // Get multiple alternatives for better accuracy
+
+            recognition.onstart = function() {
+                isRecording = true;
+                voiceButton.classList.add('recording');
+                voiceButton.querySelector('i').className = 'fas fa-stop';
+                userInput.placeholder = '🎤 Mendengarkan...';
+                userInput.classList.add('listening');
+            };
+
+            recognition.onresult = function(event) {
+                // Get all alternatives if available
+                const result = event.results[0];
+                let bestTranscript = result[0].transcript;
+                let bestConfidence = result[0].confidence;
+                
+                // Check alternatives for better match
+                for (let i = 0; i < result.length; i++) {
+                    const alt = result[i];
+                    console.log(`Alternative ${i}: "${alt.transcript}" (${alt.confidence})`);
+                    
+                    // Prefer transcript that contains common keywords
+                    if (alt.transcript.toLowerCase().includes('fik') || 
+                        alt.transcript.toLowerCase().includes('fiq') ||
+                        alt.transcript.toLowerCase().includes('vic')) {
+                        bestTranscript = alt.transcript;
+                        bestConfidence = alt.confidence;
+                        break;
+                    }
+                }
+                
+                // Apply auto-correction
+                const correctedText = correctSpeechText(bestTranscript);
+                
+                userInput.value = correctedText;
+                userInput.classList.remove('listening');
+                
+                // Show what was heard vs corrected
+                console.log('Original:', bestTranscript, `(${Math.round(bestConfidence * 100)}%)`);
+                console.log('Corrected:', correctedText);
+                
+                // Auto send message after speech recognition
+                setTimeout(() => {
+                    sendMessage();
+                }, 500);
+            };
+
+            recognition.onerror = function(event) {
+                console.error('Speech recognition error:', event.error);
+                userInput.classList.remove('listening');
+                
+                let errorMsg = 'Terjadi kesalahan saat merekam suara.';
+                
+                if (event.error === 'not-allowed') {
+                    errorMsg = 'Akses microphone ditolak. Silakan izinkan akses microphone di browser Anda.';
+                } else if (event.error === 'no-speech') {
+                    errorMsg = 'Tidak ada suara terdeteksi. Silakan coba lagi.';
+                } else if (event.error === 'network') {
+                    errorMsg = 'Koneksi internet diperlukan untuk fitur voice.';
+                }
+                
+                // Show error in chat
+                addMessageToHistory('bot', '❌ ' + errorMsg, null, null, false);
+                addMessageToDOM('❌ ' + errorMsg, 'bot', null, null, false);
+                
+                stopRecording();
+            };
+
+            recognition.onend = function() {
+                stopRecording();
+            };
+        } else {
+            // Browser tidak support Speech Recognition
+            voiceButton.style.display = 'none';
+            console.warn('Browser tidak mendukung Speech Recognition');
+        }
+
+        function startRecording() {
+            if (recognition && !isRecording) {
+                try {
+                    recognition.start();
+                } catch (e) {
+                    console.error('Error starting recognition:', e);
+                }
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            voiceButton.classList.remove('recording');
+            voiceButton.querySelector('i').className = 'fas fa-microphone';
+            userInput.placeholder = 'Ketik pertanyaan Anda di sini...';
+            userInput.classList.remove('listening');
+            
+            if (recognition) {
+                try {
+                    recognition.stop();
+                } catch (e) {
+                    // Ignore error if already stopped
+                }
+            }
+        }
+
+        voiceButton.addEventListener('click', function() {
+            if (currentMode !== 'general') {
+                alert('Fitur voice note hanya tersedia di mode "Hal Umum FIK"');
+                return;
+            }
+
+            if (isRecording) {
+                stopRecording();
+            } else {
+                startRecording();
+            }
+        });
 
         const greetings = {
             'general': 'Halo! Saya siap membantu menjawab pertanyaan tentang FIK. Silakan tanyakan apa saja!',
