@@ -504,4 +504,83 @@ class ChatML_model extends CI_Model
         $this->db->where('id', $message_id);
         return $this->db->update('_logs', $data);
     }
+    public function enhance_answer_with_ai($question, $base_answer)
+    {
+        $api_url = 'http://localhost:5000/generate';
+        
+        $payload = array(
+            'question' => $question,
+            'base_answer' => $base_answer,
+            'context' => array(
+                'timestamp' => date('Y-m-d H:i:s'),
+                'source' => 'fik_chatbot'
+            )
+        );
+        
+        // Initialize cURL
+        $ch = curl_init($api_url);
+        
+        // Set cURL options
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+            'Content-Type: application/json',
+            'Content-Length: ' . strlen(json_encode($payload))
+        ));
+        curl_setopt($ch, CURLOPT_TIMEOUT, 15); // 15 detik timeout
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5); // 5 detik untuk koneksi
+        
+        // Execute request
+        $response = curl_exec($ch);
+        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_error = curl_error($ch);
+        curl_close($ch);
+        
+        // Log untuk debugging
+        log_message('debug', "AI Engine Response Code: {$http_code}");
+        
+        // Check response
+        if ($http_code == 200 && $response) {
+            $result = json_decode($response, true);
+            
+            if ($result && isset($result['status']) && $result['status'] == 'success') {
+                log_message('debug', "AI Enhancement Success");
+                return array(
+                    'success' => true,
+                    'answer' => $result['enhanced_answer'],
+                    'complexity' => $result['complexity_level'] ?? 'medium',
+                    'keywords' => $result['keywords'] ?? array()
+                );
+            }
+        }
+        
+        // Fallback jika AI engine gagal
+        log_message('error', "AI Engine Failed: HTTP {$http_code} - {$curl_error}");
+        
+        return array(
+            'success' => false,
+            'answer' => $base_answer, // Fallback ke jawaban original
+            'complexity' => 'basic',
+            'error' => $curl_error ?: 'AI Engine not responding'
+        );
+    }
+
+    /**
+     * Check apakah AI Engine sedang aktif
+     */
+    public function check_ai_engine_health()
+    {
+        $health_url = 'http://localhost:5000/health';
+        
+        $ch = curl_init($health_url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+        
+        $response = curl_exec($ch);
+        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        
+        return $http_code == 200;
+    }
 }

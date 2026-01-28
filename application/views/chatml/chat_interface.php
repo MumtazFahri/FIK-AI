@@ -212,6 +212,83 @@
             to { opacity: 1; transform: translateY(0); }
         }
 
+        /* Animasi Berpikir */
+        .thinking-wrapper {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+            align-self: flex-start;
+            opacity: 0;
+            animation: thinkingAppear 0.5s forwards;
+        }
+
+        @keyframes thinkingAppear {
+            to { opacity: 1; }
+        }
+
+        .thinking-bubble {
+            padding: 14px 18px;
+            background: white;
+            color: #222;
+            border: 2px solid #ff8c42;
+            border-radius: 20px;
+            font-size: 14px;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.1);
+            position: relative;
+            margin-left: 10px;
+        }
+
+        .thinking-bubble::before {
+            content: '';
+            position: absolute;
+            left: -10px;
+            top: 15px;
+            border-top: 10px solid transparent;
+            border-bottom: 10px solid transparent;
+            border-right: 10px solid #ff8c42;
+        }
+
+        .thinking-bubble::after {
+            content: '';
+            position: absolute;
+            left: -7px;
+            top: 15px;
+            border-top: 10px solid transparent;
+            border-bottom: 10px solid transparent;
+            border-right: 10px solid white;
+        }
+
+        .thinking-dots {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            height: 24px;
+        }
+
+        .thinking-dots span {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: #ff8c42;
+            border-radius: 50%;
+            animation: thinkingPulse 1.5s infinite ease-in-out;
+        }
+
+        .thinking-dots span:nth-child(1) { animation-delay: 0s; }
+        .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes thinkingPulse {
+            0%, 100% { 
+                transform: scale(1);
+                opacity: 0.6;
+            }
+            50% { 
+                transform: scale(1.3);
+                opacity: 1;
+            }
+        }
+
         .avatar {
             width: 42px;
             height: 42px;
@@ -294,7 +371,7 @@
             right: -10px;
             top: 15px;
             border-top: 10px solid transparent;
-            border-bottom: 10px solid transparent;
+            border-bottom: 10px transparent;
             border-left: 10px solid rgba(255, 255, 255, 0.8);
         }
 
@@ -566,6 +643,35 @@
             margin-top: 12px;
             font-weight: 500;
         }
+        .python-status-indicator {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    background: rgba(0, 0, 0, 0.7);
+    color: white;
+    padding: 8px 15px;
+    border-radius: 20px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 1000;
+    backdrop-filter: blur(10px);
+}
+
+.python-status-indicator.online i {
+    color: #28a745;
+    animation: pulse-green 2s infinite;
+}
+
+.python-status-indicator.offline i {
+    color: #dc3545;
+}
+
+@keyframes pulse-green {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
     </style>
 </head>
 <body>
@@ -578,7 +684,10 @@
                 <div class="logo">AI<span>Assistant</span></div>
             </div>
             <div class="ml-tagline">ML Powered</div>
-            
+            <div class="python-status-indicator" id="pythonStatus">
+    <i class="fas fa-circle"></i>
+    <span>AI Engine: Checking...</span>
+</div>
             <div class="mode-toggle">
                 <button class="mode-btn active" data-mode="general" id="btnGeneral">
                     <i class="fas fa-comments"></i> Hal Umum FIK
@@ -648,6 +757,18 @@
             'fik.': 'FIK',
             'fiqh': 'FIK',
             
+            // Greetings variations
+            'hai': 'hai',
+            'hi': 'hi',
+            'hal': 'halo',
+            'hallo': 'halo',
+            'hell': 'hello',
+            'hay': 'hai',
+            'hei': 'hai',
+            'hae': 'hai',
+            'alo': 'halo',
+            'ehlo': 'hello',
+            
             // Common abbreviations
             'telkom': 'Telkom',
             'telkom university': 'Telkom University',
@@ -655,12 +776,16 @@
             // Lab variations
             'laboratorium': 'laboratorium',
             'lab': 'lab',
-            
-            // Add more corrections as needed
         };
 
         function correctSpeechText(text) {
-            let corrected = text;
+            let corrected = text.toLowerCase().trim();
+            
+            // Cek apakah ini sapaan umum
+            const greetings = ['hai', 'hi', 'halo', 'hello', 'hallo', 'helo', 'p', 'assalamualaikum'];
+            if (greetings.includes(corrected)) {
+                return corrected; // Return as is for greeting detection
+            }
             
             // Auto-correct each word
             Object.keys(wordCorrections).forEach(wrong => {
@@ -699,10 +824,14 @@
                     const alt = result[i];
                     console.log(`Alternative ${i}: "${alt.transcript}" (${alt.confidence})`);
                     
-                    // Prefer transcript that contains common keywords
-                    if (alt.transcript.toLowerCase().includes('fik') || 
-                        alt.transcript.toLowerCase().includes('fiq') ||
-                        alt.transcript.toLowerCase().includes('vic')) {
+                    // Prefer transcript that contains common keywords or greetings
+                    const lowerAlt = alt.transcript.toLowerCase();
+                    if (lowerAlt.includes('fik') || 
+                        lowerAlt.includes('fiq') ||
+                        lowerAlt.includes('vic') ||
+                        lowerAlt.includes('hai') ||
+                        lowerAlt.includes('hi') ||
+                        lowerAlt.includes('halo')) {
                         bestTranscript = alt.transcript;
                         bestConfidence = alt.confidence;
                         break;
@@ -816,10 +945,14 @@
                 btnGeneral.classList.add('active');
                 greetingText.textContent = 'Tanyakan apa saja mengenai FIK!';
                 userInput.placeholder = 'Ketik pertanyaan Anda di sini...';
+                userInput.disabled = false;
+                voiceButton.style.display = 'flex';
             } else {
                 btnUnanswered.classList.add('active');
                 greetingText.textContent = 'Review dan jawab pertanyaan yang belum dijawab';
                 userInput.placeholder = 'Ketik jawaban untuk pertanyaan di atas...';
+                userInput.disabled = false;
+                voiceButton.style.display = 'none';
                 
                 // Load first unanswered question
                 chatHistory['unanswered'] = [];
@@ -903,28 +1036,34 @@
             messagesContainer.scrollTop = messagesContainer.scrollHeight;
         }
 
-        function showTypingIndicator() {
+        // Fungsi untuk menampilkan animasi berpikir
+        function showThinkingAnimation() {
             const wrapper = document.createElement('div');
-            wrapper.className = 'message-wrapper bot';
-            wrapper.id = 'typingIndicator';
+            wrapper.className = 'thinking-wrapper';
             
             const avatar = document.createElement('div');
             avatar.className = 'avatar';
             avatar.innerHTML = '<i class="fas fa-robot"></i>';
             
             const bubble = document.createElement('div');
-            bubble.className = 'message-bubble';
-            bubble.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+            bubble.className = 'thinking-bubble';
+            bubble.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
             
             wrapper.appendChild(avatar);
             wrapper.appendChild(bubble);
+            wrapper.id = 'thinkingAnimation';
             messagesContainer.appendChild(wrapper);
             messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            
+            return wrapper;
         }
 
-        function hideTypingIndicator() {
-            const typing = document.getElementById('typingIndicator');
-            if (typing) typing.remove();
+        // Fungsi untuk menghilangkan animasi berpikir
+        function hideThinkingAnimation() {
+            const thinking = document.getElementById('thinkingAnimation');
+            if (thinking) {
+                thinking.remove();
+            }
         }
 
         function sendMessage() {
@@ -935,72 +1074,93 @@
             addMessageToDOM(message, 'user', null, null, false);
             userInput.value = '';
 
-            showTypingIndicator();
-
             if (currentMode === 'general') {
-                // Mode Hal Umum FIK
-                fetch('<?php echo base_url('chatml/process'); ?>', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: `message=${encodeURIComponent(message)}&mode=general`
-                })
-                .then(response => response.json())
-                .then(data => {
-                    hideTypingIndicator();
+                // Tampilkan animasi berpikir
+                showThinkingAnimation();
+                
+                // Delay untuk simulasi AI berpikir (minimal 1.5 detik)
+                const thinkingTime = Math.max(1500, Math.random() * 2000 + 1000);
+                
+                setTimeout(() => {
+                    // Hapus animasi berpikir sebelum menampilkan jawaban
+                    hideThinkingAnimation();
                     
-                    if (data.status === 'success') {
-                        const messageId = data.message_id;
-                        addMessageToHistory('bot', data.message, messageId, null, true);
-                        addMessageToDOM(data.message, 'bot', messageId, null, true);
-                    } else {
-                        addMessageToHistory('bot', 'Maaf, terjadi kesalahan. Silakan coba lagi.', null, null, false);
-                        addMessageToDOM('Maaf, terjadi kesalahan. Silakan coba lagi.', 'bot', null, null, false);
-                    }
-                })
-                .catch(error => {
-                    hideTypingIndicator();
-                    console.error('Error:', error);
-                });
+                    // Mode Hal Umum FIK
+                    fetch('<?php echo base_url('chatml/process'); ?>', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: `message=${encodeURIComponent(message)}&mode=general`
+                    })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.status === 'success') {
+                            const messageId = data.message_id;
+                            addMessageToHistory('bot', data.message, messageId, null, true);
+                            addMessageToDOM(data.message, 'bot', messageId, null, true);
+                            
+                            // Jika ada feedback invalid, tampilkan pesan khusus
+                            if (data.invalid) {
+                                // Tambahkan pesan tambahan untuk membantu pengguna
+                                setTimeout(() => {
+                                    const helpMessage = "Tip: Coba gunakan kata kunci seperti 'laboratorium', 'jadwal', 'beasiswa', 'FIK', atau ajukan pertanyaan yang lebih spesifik.";
+                                    addMessageToHistory('bot', helpMessage, null, null, false);
+                                    addMessageToDOM(helpMessage, 'bot', null, null, false);
+                                }, 1000);
+                            }
+                        } else {
+                            addMessageToHistory('bot', 'Maaf, terjadi kesalahan. Silakan coba lagi.', null, null, false);
+                            addMessageToDOM('Maaf, terjadi kesalahan. Silakan coba lagi.', 'bot', null, null, false);
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        addMessageToHistory('bot', 'Maaf, terjadi kesalahan koneksi. Silakan coba lagi.', null, null, false);
+                        addMessageToDOM('Maaf, terjadi kesalahan koneksi. Silakan coba lagi.', 'bot', null, null, false);
+                    });
+                }, thinkingTime);
             } else if (currentMode === 'unanswered') {
                 // Mode Jawab Pertanyaan
                 if (!currentQuestionId) {
-                    hideTypingIndicator();
                     addMessageToHistory('bot', 'Tidak ada pertanyaan yang sedang ditanyakan.', null, null, false);
                     addMessageToDOM('Tidak ada pertanyaan yang sedang ditanyakan.', 'bot', null, null, false);
                     return;
                 }
                 
-                fetch('<?php echo base_url('chatml/answer_question'); ?>', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: `question_id=${currentQuestionId}&answer=${encodeURIComponent(message)}`
-                })
-                .then(response => response.json())
-                .then(data => {
-                    hideTypingIndicator();
+                // Tampilkan animasi berpikir untuk mode unanswered juga
+                showThinkingAnimation();
+                
+                setTimeout(() => {
+                    hideThinkingAnimation();
                     
-                    if (data.status === 'success') {
-                        addMessageToHistory('bot', '✅ Jawaban berhasil disimpan! Pertanyaan telah dipindahkan ke knowledge base.', null, null, false);
-                        addMessageToDOM('✅ Jawaban berhasil disimpan! Pertanyaan telah dipindahkan ke knowledge base.', 'bot', null, null, false);
-                        
-                        // Reset dan load pertanyaan berikutnya
-                        currentQuestionId = null;
-                        setTimeout(() => {
-                            addMessageToHistory('bot', 'Memuat pertanyaan berikutnya...', null, null, false);
-                            addMessageToDOM('Memuat pertanyaan berikutnya...', 'bot', null, null, false);
-                            loadNextUnansweredQuestion();
-                        }, 1500);
-                    } else {
-                        addMessageToHistory('bot', '❌ Gagal menyimpan jawaban: ' + data.message, null, null, false);
-                        addMessageToDOM('❌ Gagal menyimpan jawaban: ' + data.message, 'bot', null, null, false);
-                    }
-                })
-                .catch(error => {
-                    hideTypingIndicator();
-                    console.error('Error:', error);
-                    addMessageToHistory('bot', 'Terjadi kesalahan koneksi.', null, null, false);
-                    addMessageToDOM('Terjadi kesalahan koneksi.', 'bot', null, null, false);
-                });
+                    fetch('<?php echo base_url('chatml/answer_question'); ?>', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: `question_id=${currentQuestionId}&answer=${encodeURIComponent(message)}`
+                    })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.status === 'success') {
+                            addMessageToHistory('bot', '✅ Jawaban berhasil disimpan! Pertanyaan telah dipindahkan ke knowledge base.', null, null, false);
+                            addMessageToDOM('✅ Jawaban berhasil disimpan! Pertanyaan telah dipindahkan ke knowledge base.', 'bot', null, null, false);
+                            
+                            // Reset dan load pertanyaan berikutnya
+                            currentQuestionId = null;
+                            setTimeout(() => {
+                                addMessageToHistory('bot', 'Memuat pertanyaan berikutnya...', null, null, false);
+                                addMessageToDOM('Memuat pertanyaan berikutnya...', 'bot', null, null, false);
+                                loadNextUnansweredQuestion();
+                            }, 1500);
+                        } else {
+                            addMessageToHistory('bot', '❌ Gagal menyimpan jawaban: ' + data.message, null, null, false);
+                            addMessageToDOM('❌ Gagal menyimpan jawaban: ' + data.message, 'bot', null, null, false);
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        addMessageToHistory('bot', 'Terjadi kesalahan koneksi.', null, null, false);
+                        addMessageToDOM('Terjadi kesalahan koneksi.', 'bot', null, null, false);
+                    });
+                }, 1000);
             }
         }
 
@@ -1060,7 +1220,14 @@
                         : '<div class="feedback-message error"><i class="fas fa-exclamation-circle"></i> Mohon maaf apabila belum terjawab</div>';
                     
                     feedbackContainer.innerHTML = message;
+                } else {
+                    // Reset buttons jika gagal
+                    buttons.forEach(btn => btn.disabled = false);
                 }
+            })
+            .catch(error => {
+                console.error('Error sending feedback:', error);
+                buttons.forEach(btn => btn.disabled = false);
             });
         }
 
@@ -1069,7 +1236,34 @@
             if (e.key === 'Enter') sendMessage();
         });
 
-        userInput.focus();
+        // Fokus ke input setelah render
+        setTimeout(() => {
+            userInput.focus();
+        }, 100);
+        // Check Python server status
+function checkPythonStatus() {
+    fetch('<?php echo base_url('chatml/python_control/status'); ?>')
+        .then(response => response.json())
+        .then(data => {
+            const indicator = document.getElementById('pythonStatus');
+            if (data.server_status.running) {
+                indicator.className = 'python-status-indicator online';
+                indicator.querySelector('span').textContent = 'AI Engine: Online';
+            } else {
+                indicator.className = 'python-status-indicator offline';
+                indicator.querySelector('span').textContent = 'AI Engine: Offline';
+            }
+        })
+        .catch(error => {
+            console.error('Status check error:', error);
+        });
+}
+
+// Check status saat page load
+checkPythonStatus();
+
+// Check status setiap 30 detik
+setInterval(checkPythonStatus, 30000);
     </script>
 </body>
 </html>
